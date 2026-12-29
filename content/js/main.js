@@ -1,12 +1,14 @@
 "use strict";
 
-Date.prototype.getWeek = function () {
-    var d = new Date(Date.UTC(this.getFullYear(), this.getMonth(), this.getDate()));
+function getISOWeek(date) {
+    var d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
     var dayNum = d.getUTCDay() || 7;
+    // The Thursday of the week determines its ISO year.
     d.setUTCDate(d.getUTCDate() + 4 - dayNum);
-    var yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-    return Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
-};
+    const year = d.getUTCFullYear();
+    var yearStart = new Date(Date.UTC(year, 0, 1));
+    return { year, week: Math.ceil(((d - yearStart) / 86400000 + 1) / 7) };
+}
 
 const weekDays = ["Måndag", "Tisdag", "Onsdag", "Torsdag", "Fredag", "Lördag", "Söndag"];
 var schools = [];
@@ -55,20 +57,22 @@ function openSetStation() {
 
 /** Fill the DOM with the relevant data
  * @param {any[]} data
- * @param {string} stationName */
-async function populateData(data, stationName) {
+ * @param {string} stationName
+ * @param {{year: number, week: number}} menuWeek */
+async function populateData(data, stationName, menuWeek) {
     if (!data || !stationName) {
         return;
     }
 
     document.querySelector("h1#school-title").textContent = stationName;
 
-    const currentWeek = new Date().getWeek();
-    const relativeDate = getRelativeDate();
-    const postWeek = relativeDate.getWeek();
-    var displayedWeek = `Vecka ${postWeek}`;
-    displayedWeek += postWeek == currentWeek ? " (denna veckan)" : "";
-    displayedWeek += relativeDate.getFullYear() != new Date().getFullYear() ? ` (${relativeDate.getFullYear()})` : "";
+    const currentWeek = getISOWeek(new Date());
+    var displayedWeek = `Vecka ${menuWeek.week}`;
+    if (menuWeek.year !== currentWeek.year) {
+        displayedWeek += ` (${menuWeek.year})`;
+    } else if (menuWeek.week === currentWeek.week) {
+        displayedWeek += " (denna veckan)";
+    }
 
     document.querySelector("h2#displayed-week").textContent = displayedWeek;
 
@@ -152,16 +156,16 @@ async function refreshData() {
     try {
         const name = await getSavedStation();
         try {
-            const relativeDate = getRelativeDate();
+            const menuWeek = getISOWeek(getRelativeDate());
             const message = await browser.runtime.sendMessage({
                 type: "getMenu",
                 id: name,
-                year: relativeDate.getFullYear(),
-                week: relativeDate.getWeek(),
+                year: menuWeek.year,
+                week: menuWeek.week,
             });
             if (message && message.length == 2) {
                 const [data, stationName] = message;
-                populateData(data, stationName);
+                populateData(data, stationName, menuWeek);
             }
             document.querySelector("#current-school").textContent = name;
         } catch (error) {
